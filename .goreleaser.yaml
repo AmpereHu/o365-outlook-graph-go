@@ -1,0 +1,72 @@
+version: 2
+
+project_name: o365mail
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: o365mail
+    main: ./cmd/o365mail
+    binary: o365mail
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      # Windows/arm64 isn't a build target for now (not requested, not
+      # tested) — drop it explicitly rather than silently shipping an
+      # unverified artifact.
+      - goos: windows
+        goarch: arm64
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.date={{.CommitDate}}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# Merge darwin/amd64 + darwin/arm64 into a single fat binary so macOS
+# users don't need to know their own CPU architecture to pick a download.
+universal_binaries:
+  - id: o365mail
+    replace: true
+
+archives:
+  - id: o365mail
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - LICENSE
+      - o365mail.example.toml
+      - rules.example.yaml
+    name_template: >-
+      {{ .ProjectName }}_
+      {{- if eq .Os "darwin" }}macOS
+      {{- else }}{{ .Os }}{{ end }}_
+      {{- if eq .Os "darwin" }}all
+      {{- else }}{{ .Arch }}{{ end }}
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^test:"
+      - "^chore:"
+
+release:
+  # Draft so a maintainer reviews notes before publishing; flip once the
+  # release process has been run a few times and trust is established.
+  draft: true

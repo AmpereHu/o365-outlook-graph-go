@@ -1,0 +1,26 @@
+{
+  "value": [
+    {
+      "@odata.type": "#microsoft.graph.fileAttachment",
+      "id": "att1",
+      "name": "invoice.pdf",
+      "contentType": "application/pdf",
+      "size": 12345,
+      "isInline": false
+    },
+    {
+      "@odata.type": "#microsoft.graph.itemAttachment",
+      "id": "att2",
+      "name": "forwarded.msg",
+      "contentType": "message/rfc822",
+      "size": 2048
+    },
+    {
+      "@odata.type": "#microsoft.graph.referenceAttachment",
+      "id": "att3",
+      "name": "shared.docx",
+      "size": 0,
+      "isInline": false
+    }
+  ]
+}

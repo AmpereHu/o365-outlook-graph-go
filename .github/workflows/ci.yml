@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # 這是公開 repo，不得含真實 email／租戶 ID／GUID／公司代號／人名／信箱識別碼。
+  # 規則與 dev/public-pre-push（本機 hook）共用同一支腳本，避免兩邊漂移；
+  # 這個 job 的意義在於 PR 與他人的 clone 也擋得到，不依賴每個人都裝了 hook。
+  denylist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan tracked files for private/company data
+        run: python3 dev/denylist-scan.py --mode tree
+
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+          cache: true
+
+      # gofmt/go vet only need to run once — split out to ubuntu the same
+      # way the Python sibling project splits ruff/mypy to one OS in its
+      # own CI, and go test -race runs on all three since the token cache
+      # (POSIX chmod/flock vs Windows rename-retry) and path handling
+      # (filepath.Base separator rules) genuinely differ per OS.
+      - name: gofmt check
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          fmt_out="$(gofmt -l .)"
+          if [ -n "$fmt_out" ]; then
+            echo "$fmt_out"
+            echo "::error::gofmt found unformatted files (run: gofmt -w .)"
+            exit 1
+          fi
+
+      - name: go vet
+        if: matrix.os == 'ubuntu-latest'
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test -race
+        run: go test -race ./...

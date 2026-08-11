@@ -1,0 +1,24 @@
+{
+  "value": [
+    {
+      "id": "AAA",
+      "subject": "Invoice 001",
+      "from": {"emailAddress": {"name": "Billing", "address": "billing@acme.com"}},
+      "receivedDateTime": "2026-06-01T10:00:00Z",
+      "hasAttachments": true,
+      "isRead": false,
+      "bodyPreview": "Please find invoice",
+      "webLink": "https://outlook.office.com/AAA"
+    },
+    {
+      "id": "BBB",
+      "subject": "Hello",
+      "from": {"emailAddress": {"name": "Bob", "address": "bob@example.com"}},
+      "receivedDateTime": "2026-05-20T08:30:00Z",
+      "hasAttachments": false,
+      "isRead": true,
+      "bodyPreview": "Hi there",
+      "webLink": "https://outlook.office.com/BBB"
+    }
+  ]
+}

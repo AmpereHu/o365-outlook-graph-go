@@ -1,0 +1,30 @@
+# 秘密與認證
+.env
+.env.*
+!.env.example
+o365mail.toml
+!o365mail.example.toml
+.o365mail/
+*.token
+*.pem
+*.pfx
+
+# 建置產物
+/o365mail
+/spike
+/dist/
+/bin/
+
+# macOS
+.DS_Store
+
+# 下載的附件（避免誤入版本控制）
+downloads/
+dl/
+
+# 編輯器
+.vscode/
+.idea/
+
+# dev/denylist-scan.py 被當模組載入時產生的位元碼
+__pycache__/

@@ -1,0 +1,21 @@
+# 規則檔範例（rule-based 搜尋）
+# 使用：o365mail search --rules rules.yaml --rule invoices-from-acme
+#
+# 策略決定（由 services/rule_compiler.py 處理）：
+#   含 text 或 body_contains -> search-mode（$search/KQL，上限 1000、依相關性排序）
+#   否則                      -> filter-mode（$filter/OData，可依 receivedDateTime 排序、分頁穩定）
+
+version: 1
+rules:
+  - name: invoices-from-acme        # filter-mode（無自由文字）
+    sender: billing@acme.com
+    subject_contains: invoice
+    received:
+      after: 2026-01-01             # receivedDateTime >=
+    has_attachments: true
+    folder: inbox
+    max_results: 100
+
+  - name: urgent-unread             # search-mode（含自由文字 text）
+    text: urgent OR critical
+    is_read: false

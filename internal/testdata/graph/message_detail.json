@@ -1,0 +1,14 @@
+{
+  "id": "AAA",
+  "subject": "Invoice 001",
+  "from": {"emailAddress": {"name": "Billing", "address": "billing@acme.com"}},
+  "toRecipients": [{"emailAddress": {"name": "Me", "address": "me@corp.com"}}],
+  "ccRecipients": [{"emailAddress": {"name": "Boss", "address": "boss@corp.com"}}],
+  "bccRecipients": [],
+  "receivedDateTime": "2026-06-01T10:00:00Z",
+  "hasAttachments": true,
+  "isRead": false,
+  "bodyPreview": "Please find invoice",
+  "webLink": "https://outlook.office.com/AAA",
+  "body": {"contentType": "text", "content": "Please find the invoice attached."}
+}

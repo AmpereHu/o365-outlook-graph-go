@@ -1,0 +1,44 @@
+#!/bin/sh
+# pre-push 防呆：擋下含真實公司資訊的內容被推到這個公開 repo。
+#
+# 安裝方式（.git/hooks/ 不進版控，每次 reclone 都要重裝一次）：
+#
+#     cp dev/public-pre-push .git/hooks/pre-push
+#     chmod +x .git/hooks/pre-push
+#
+# 規則本身在 dev/denylist-scan.py，與 CI 的 denylist job 共用同一份，
+# 避免兩邊規則漂移。這裡只負責把「即將推送的 range」餵給它。
+
+set -eu
+
+REPO_ROOT=$(git rev-parse --show-toplevel)
+SCANNER="$REPO_ROOT/dev/denylist-scan.py"
+
+if [ ! -f "$SCANNER" ]; then
+    echo "pre-push: 找不到 $SCANNER，無法檢查，拒絕推送。" >&2
+    exit 1
+fi
+
+EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+ZERO_SHA=0000000000000000000000000000000000000000
+
+status=0
+
+# stdin 每行格式：<local ref> <local sha> <remote ref> <remote sha>
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ -z "${local_sha:-}" ] && continue
+    [ "$local_sha" = "$ZERO_SHA" ] && continue  # 刪除分支，無需掃描
+
+    if [ "$remote_sha" = "$ZERO_SHA" ]; then
+        base=$EMPTY_TREE   # 新分支：整個歷史都是新增的
+    else
+        base=$remote_sha
+    fi
+
+    if ! python3 "$SCANNER" --mode diff "$base" "$local_sha"; then
+        echo "pre-push: $local_ref -> $remote_ref 被擋下。" >&2
+        status=1
+    fi
+done
+
+exit $status

@@ -1,0 +1,44 @@
+# o365mail.example.toml
+# 複製為 o365mail.toml 後填入實際值（o365mail.toml 已列入 .gitignore，請勿提交）。
+#
+# 載入優先序（前者覆蓋後者）：環境變數（O365MAIL_*）→ o365mail.toml → .env
+# 也就是說既有的 .env 仍完全可用；新增本檔只是多一個可見（非隱藏）、
+# 且能一併放常用搜尋條件的選項。兩者可並存，也可只用其中一種。
+#
+# 設定檔尋找順序：--config PATH（CLI 旗標）→ O365MAIL_CONFIG_FILE 環境變數
+# → 目前工作目錄下的 o365mail.toml。
+
+[auth]
+# delegated（預設、推薦，device-code 登入，僅本人信箱）或 app（client-credentials）
+mode = "delegated"
+tenant_id = "11111111-2222-3333-4444-555555555555"
+client_id = "66666666-7777-8888-9999-000000000000"
+
+# --- app 模式（client-credentials）才需要，delegated 可留空 ---
+# client_secret = ""
+# client_cert_path = ""
+# mailbox_user = ""
+
+# token_cache_backend = "file"
+
+[api]
+# REST API 自身存取金鑰（呼叫端以 X-API-Key 提供）
+key = ""
+
+[graph]
+# 一般無須變更
+base = "https://graph.microsoft.com/v1.0"
+
+# 常用搜尋條件：可用 `o365mail search --rule <name>` 或
+# `o365mail-agent search --rule <name>` 直接套用，不必另外指定 --rules。
+[[rules]]
+name = "invoices-from-acme"
+sender = "billing@acme.com"
+subject_contains = "invoice"
+has_attachments = true
+folder = "inbox"
+
+[[rules]]
+name = "urgent-unread"
+text = "urgent OR critical"
+is_read = false
