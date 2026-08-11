@@ -4,6 +4,12 @@
 這是 pre-push hook（`dev/public-pre-push`）與 CI（`.github/workflows/ci.yml`
 的 denylist job）**共用的唯一規則來源**——兩邊呼叫同一支腳本，避免規則漂移。
 
+**跨 repo canonical**：本檔同時 vendored 於 `o365-outlook-graph-go` 與
+`o365-outlook-graph-public`，兩份必須 **byte-identical**。canonical 是
+`o365-outlook-graph-go/dev/denylist-scan.py`；改規則一律先改這裡，再原樣複製到
+public repo。public 的 CI 會抓 canonical 的 raw 檔比對，不一致即 fail。
+（兩個 repo 完全獨立、無 submodule，vendored + CI 比對是刻意選的耦合最小方案。）
+
 刻意只用 stdlib：git hook 跑的是系統 `python3`，不保證有任何第三方套件，
 缺套件而悄悄失效比沒有 hook 更糟。
 
@@ -198,8 +204,8 @@ def scan_line(content: str) -> list[str]:
             # 否則測試裡正當的合成 ID 會讓這條規則每次都誤報而被停用。
             hits.append(
                 "疑似 Exchange message／attachment ID，且無法從中解出可辨識的假 GUID "
-                "以證明其為合成值；若為真實 ID 會洩漏信箱身分，"
-                "請改用合成值（見 internal/services/fetch_test.go 的 syntheticMessageID）"
+                "以證明其為合成值；若為真實 ID 會洩漏信箱身分，請改用合成值"
+                "（Go 版範例：internal/services/fetch_test.go 的 syntheticMessageID）"
             )
     return hits
 

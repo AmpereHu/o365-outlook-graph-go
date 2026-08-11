@@ -72,3 +72,14 @@ gofmt -l .
   ```bash
   cp dev/public-pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
   ```
+
+- **本 repo 的 `dev/denylist-scan.py` 與 `dev/public-pre-push` 是跨 repo canonical**，
+  [`o365-outlook-graph-public`](https://github.com/AmpereHu/o365-outlook-graph-public) 的
+  `dev/` 存有 byte-identical 的 vendored copy。**改了這兩支檔案就必須同步到 public**：
+
+  ```bash
+  cp dev/denylist-scan.py dev/public-pre-push ../o365-outlook-graph-public/dev/
+  ```
+
+  public 的 CI 會抓本 repo `main` 的 raw 檔比對，漂移即 fail——所以順序是**先 push 本 repo，
+  再 push public**，否則 public 的 CI 會拿到舊的 canonical 而誤判。
