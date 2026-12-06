@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/AzureAD/microsoft-authentication-library-for-go/apps/public"
 
@@ -21,6 +22,10 @@ type PromptFunc func(message string)
 // DeviceCodeProvider implements Provider via MSAL Go's device code flow.
 // Mirrors auth/device_code.py's DeviceCodeAuthProvider.
 type DeviceCodeProvider struct {
+	// mu serializes Token: the cache's refresh-token rejection state is
+	// per call, and serve calls Token from concurrent requests.
+	mu sync.Mutex
+
 	app              public.Client
 	cacheStore       *FileCache
 	allowInteractive bool
@@ -55,6 +60,9 @@ func (p *DeviceCodeProvider) ResourceBase() string { return "/me" }
 // prompt and surface AuthError instead, matching the "agent 永不互動登入"
 // contract.
 func (p *DeviceCodeProvider) Token(ctx context.Context, forceRefresh bool) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
 	if forceRefresh {
 		// MSAL Go's AcquireSilentOption has no force-refresh equivalent
 		// (see CLAUDE.md query item #1); evicting the cached access token
@@ -64,15 +72,24 @@ func (p *DeviceCodeProvider) Token(ctx context.Context, forceRefresh bool) (stri
 		}
 	}
 
-	accounts, err := p.app.Accounts(ctx)
-	if err != nil {
-		return "", fmt.Errorf("list cached accounts: %w", err)
-	}
-
-	if len(accounts) > 0 {
+	// The cache shows MSAL one refresh token per account at a time, newest
+	// first; when silent redemption fails, move on to the next one, like
+	// Python msal does (see FileCache.selectRefreshTokens).
+	p.cacheStore.ResetRefreshTokenRejections()
+	for {
+		accounts, err := p.app.Accounts(ctx)
+		if err != nil {
+			return "", fmt.Errorf("list cached accounts: %w", err)
+		}
+		if len(accounts) == 0 {
+			break
+		}
 		res, err := p.app.AcquireTokenSilent(ctx, scopes, public.WithSilentAccount(accounts[0]))
 		if err == nil && res.AccessToken != "" {
 			return res.AccessToken, nil
+		}
+		if !p.cacheStore.RejectChosenRefreshTokens() {
+			break
 		}
 	}
 

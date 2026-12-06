@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -47,7 +49,21 @@ type FileCache struct {
 	lastMod  time.Time
 	lastSize int64
 
+	// Refresh-token candidate state, rebuilt on every Replace. See
+	// selectRefreshTokens for why MSAL Go is shown one RT per account.
+	chosenRT        []string          // keys handed to MSAL by the last Replace
+	heldRT          map[string]heldRT // keys kept back from MSAL by the last Replace
+	rejectedRT      map[string]bool   // keys whose silent redemption failed in this Token call
+	loadedRTSecrets map[string]bool   // every RT secret present in the file at the last Replace
+
 	logger *slog.Logger
+}
+
+// heldRT is a refresh token entry kept out of MSAL's view, written back
+// verbatim on Export.
+type heldRT struct {
+	raw  json.RawMessage
+	home string
 }
 
 // NewFileCache builds a FileCache rooted at path (use DefaultCachePath()
@@ -71,6 +87,7 @@ func (c *FileCache) Replace(_ context.Context, u cache.Unmarshaler, _ cache.Repl
 	// would otherwise fail with ENOENT (no parent directory) even though
 	// "no cache yet" is a perfectly normal, non-error state here — mirrors
 	// Python's TokenCacheStore.__init__, which only calls path.exists().
+	c.chosenRT, c.heldRT, c.loadedRTSecrets = nil, nil, nil
 	if _, err := os.Stat(c.path); err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -103,7 +120,213 @@ func (c *FileCache) Replace(_ context.Context, u cache.Unmarshaler, _ cache.Repl
 	c.lastMod = info.ModTime()
 	c.lastSize = info.Size()
 
-	return u.Unmarshal(data)
+	return u.Unmarshal(c.selectRefreshTokens(data))
+}
+
+// rtFields are the refresh token fields candidate selection looks at.
+type rtFields struct {
+	HomeAccountID string `json:"home_account_id"`
+	ClientID      string `json:"client_id"`
+	Secret        string `json:"secret"`
+	LastMod       string `json:"last_modification_time"`
+}
+
+// selectRefreshTokens returns data with at most one refresh token per
+// (home_account_id, client_id): the newest by last_modification_time
+// (missing = 0, ties by key) that is not in rejectedRT. The rest are kept
+// in heldRT and restored by Export. Caller holds c.mu.
+//
+// Why: Python msal and MSAL Go key the same RT differently (Python puts the
+// scope target in the key), so a cache shared by both ends up holding two
+// RTs for one account. MSAL Go returns the first match while ranging over
+// a Go map — a random pick — and never tries another, so once one of them
+// is revoked (e.g. AADSTS700082, 90 days inactive) about half of all silent
+// calls fail. Python msal instead tries every matching RT newest-first
+// (msal/application.py _acquire_token_silent_by_finding_specific_refresh_token);
+// showing MSAL Go a single, deliberately ordered candidate and letting
+// DeviceCodeProvider.Token fall through to the next one gives Go the same
+// behavior.
+func (c *FileCache) selectRefreshTokens(data []byte) []byte {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return data // not ours to judge; let MSAL report it
+	}
+	var rts map[string]json.RawMessage
+	if err := json.Unmarshal(doc["RefreshToken"], &rts); err != nil || len(rts) == 0 {
+		return data
+	}
+
+	fields := make(map[string]rtFields, len(rts))
+	groups := map[string][]string{}
+	c.loadedRTSecrets = make(map[string]bool, len(rts))
+	for k, raw := range rts {
+		var f rtFields
+		_ = json.Unmarshal(raw, &f) // an unparsable entry just sorts last
+		fields[k] = f
+		if f.Secret != "" {
+			c.loadedRTSecrets[f.Secret] = true
+		}
+		g := f.HomeAccountID + "\x00" + f.ClientID
+		groups[g] = append(groups[g], k)
+	}
+
+	held := map[string]heldRT{}
+	for _, keys := range groups {
+		sort.Slice(keys, func(i, j int) bool {
+			ti, tj := lastModOf(fields[keys[i]]), lastModOf(fields[keys[j]])
+			if ti != tj {
+				return ti > tj
+			}
+			return keys[i] < keys[j]
+		})
+		pick := ""
+		for _, k := range keys {
+			if !c.rejectedRT[k] {
+				pick = k
+				break
+			}
+		}
+		if pick != "" {
+			c.chosenRT = append(c.chosenRT, pick)
+		}
+		for _, k := range keys {
+			if k != pick {
+				held[k] = heldRT{raw: rts[k], home: fields[k].HomeAccountID}
+				delete(rts, k)
+			}
+		}
+	}
+	if len(held) == 0 {
+		return data
+	}
+	c.heldRT = held
+
+	out, err := marshalWithRTs(doc, rts)
+	if err != nil {
+		c.chosenRT, c.heldRT = nil, nil
+		return data
+	}
+	return out
+}
+
+func lastModOf(f rtFields) int64 {
+	n, _ := strconv.ParseInt(f.LastMod, 10, 64)
+	return n
+}
+
+func marshalWithRTs(doc map[string]json.RawMessage, rts map[string]json.RawMessage) ([]byte, error) {
+	b, err := json.Marshal(rts)
+	if err != nil {
+		return nil, err
+	}
+	doc["RefreshToken"] = b
+	return json.Marshal(doc)
+}
+
+// reconcileRefreshTokens prepares MSAL's export for disk. Caller holds c.mu.
+//   - RTs issued in this process (secret not in the file at the last Replace)
+//     get last_modification_time = now, as Python msal writes it, so both
+//     sides rank them newest; MSAL Go never sets the field.
+//   - RTs held back by the last Replace are restored unless MSAL wrote that
+//     key itself or the account is gone (RemoveAccount / logout). Python msal
+//     never deletes an RT that failed, and neither do we.
+func (c *FileCache) reconcileRefreshTokens(data []byte, now time.Time) []byte {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return data
+	}
+	var rts map[string]json.RawMessage
+	if raw, ok := doc["RefreshToken"]; ok {
+		if err := json.Unmarshal(raw, &rts); err != nil {
+			return data
+		}
+	}
+	if rts == nil {
+		rts = map[string]json.RawMessage{}
+	}
+
+	changed := false
+	stamp, _ := json.Marshal(strconv.FormatInt(now.Unix(), 10))
+	for k, raw := range rts {
+		var entry map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			continue
+		}
+		if _, ok := entry["last_modification_time"]; ok {
+			continue
+		}
+		var secret string
+		_ = json.Unmarshal(entry["secret"], &secret)
+		if secret == "" || c.loadedRTSecrets[secret] {
+			continue
+		}
+		entry["last_modification_time"] = stamp
+		b, err := json.Marshal(entry)
+		if err != nil {
+			continue
+		}
+		rts[k] = b
+		changed = true
+	}
+
+	if len(c.heldRT) > 0 {
+		var accounts map[string]struct {
+			HomeAccountID string `json:"home_account_id"`
+		}
+		_ = json.Unmarshal(doc["Account"], &accounts)
+		live := map[string]bool{}
+		for _, a := range accounts {
+			live[a.HomeAccountID] = true
+		}
+		for k, h := range c.heldRT {
+			if _, ok := rts[k]; ok || !live[h.home] {
+				continue
+			}
+			rts[k] = h.raw
+			changed = true
+		}
+	}
+
+	if !changed {
+		return data
+	}
+	out, err := marshalWithRTs(doc, rts)
+	if err != nil {
+		return data
+	}
+	return out
+}
+
+// ResetRefreshTokenRejections forgets which refresh tokens failed. Called at
+// the start of each DeviceCodeProvider.Token so a transient failure never
+// sidelines an RT for the life of a long-running process (serve).
+func (c *FileCache) ResetRefreshTokenRejections() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rejectedRT = nil
+}
+
+// RejectChosenRefreshTokens marks the refresh tokens the last Replace
+// handed to MSAL as failed, so the next Replace offers the next candidate.
+// It reports whether any candidate is left to try.
+func (c *FileCache) RejectChosenRefreshTokens() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.chosenRT) == 0 {
+		return false
+	}
+	if c.rejectedRT == nil {
+		c.rejectedRT = map[string]bool{}
+	}
+	for _, k := range c.chosenRT {
+		c.rejectedRT[k] = true
+	}
+	for k := range c.heldRT {
+		if !c.rejectedRT[k] {
+			return true
+		}
+	}
+	return false
 }
 
 // Export implements cache.ExportReplace. Mirrors TokenCacheStore.save():
@@ -118,10 +341,11 @@ func (c *FileCache) Export(_ context.Context, m cache.Marshaler, _ cache.ExportH
 		return err
 	}
 
-	sum := sha256.Sum256(data)
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	data = c.reconcileRefreshTokens(data, time.Now())
+	sum := sha256.Sum256(data)
 
 	if sum == c.lastHash {
 		return nil // no state change, matches msal's has_state_changed

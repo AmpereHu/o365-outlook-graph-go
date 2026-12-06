@@ -37,7 +37,9 @@ cmd/o365mail          internal/cli/*        internal/httpapi/*     ← 介面（
 
 ## 已驗證的關鍵事實
 
-**Token cache 完全相容**：MSAL Go（`github.com/AzureAD/microsoft-authentication-library-for-go` v1.8.0）與 Python `msal.SerializableTokenCache` 可共用同一個 `~/.o365mail/token_cache.bin`。已知且無害的差異：MSAL Go 寫回時會遺失 Python 專屬的裝飾性欄位 `Account.account_source`，新增的 RefreshToken entry 不含 `last_modification_time`——兩者皆已用 Python `acquire_token_silent()` 驗證確認不影響功能。手寫 OAuth 的退路方案因此不需要，MSAL Go 為最終方案。
+**Token cache 格式相容、可共用**：MSAL Go（`github.com/AzureAD/microsoft-authentication-library-for-go` v1.8.0）與 Python `msal.SerializableTokenCache` 可共用同一個 `~/.o365mail/token_cache.bin`。已知且無害的差異：MSAL Go 寫回時會遺失 Python 專屬的裝飾性欄位 `Account.account_source`，新增的 RefreshToken entry 不含 `last_modification_time`——兩者皆已用 Python `acquire_token_silent()` 驗證確認不影響功能。手寫 OAuth 的退路方案因此不需要，MSAL Go 為最終方案。
+
+**但兩邊的 cache key 格式不同，共用時同一帳號會累積多張 RefreshToken**：Python 的 RT key 含 target（`…-refreshtoken-{client}--{scopes}`），MSAL Go 不含（`…-refreshtoken-{client}`），AT key 的 scope 順序也不同，所以一邊寫入不會覆蓋另一邊。Python msal 會依 `last_modification_time` 由新到舊逐張嘗試；MSAL Go 則是在 Go map 上取第一個符合的（隨機）、失敗也不換。一旦其中一張失效（如 `AADSTS700082` 閒置 90 天），Go 的 silent 約半數失敗並跳出裝置碼登入（2026-12-06 實際踩到）。對策在 `internal/auth/cache.go`：`Replace` 每帳號只讓 MSAL 看到一張 RT（最新、未被拒），`DeviceCodeProvider.Token` 失敗就換下一張；`Export` 把沒給 MSAL 看的 RT 原樣寫回（帳號已移除者除外），並替本程序新取得的 RT 補上 `last_modification_time`。比照 Python，**失敗的 RT 不刪除**。回歸測試：`internal/auth/rtfallback_test.go`。
 
 MSAL Go `AcquireSilentOption` **沒有 force-refresh 選項**（`WithSilentAccount`/`WithClaims`/`WithTenantID`/`WithAuthenticationScheme` 而已）。401 重試路徑改用「清空 cache 內 `AccessToken` map 後重跑 silent」達到強制刷新的效果。
 
