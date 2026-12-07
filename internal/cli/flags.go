@@ -12,6 +12,7 @@ import (
 // passed, mirroring Typer's None-default optional options.
 type searchOptions struct {
 	Sender         *string
+	Recipient      *string
 	Subject        *string
 	Text           *string
 	AttachmentName *string
@@ -59,6 +60,9 @@ func ruleFromOptions(opts searchOptions) (models.SearchRule, error) {
 
 	if opts.Sender != nil {
 		base.Sender = opts.Sender
+	}
+	if opts.Recipient != nil {
+		base.Recipient = opts.Recipient
 	}
 	if opts.Subject != nil {
 		base.SubjectContains = opts.Subject

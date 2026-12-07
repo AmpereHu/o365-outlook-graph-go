@@ -25,9 +25,12 @@ type DateRange struct {
 // Use EffectiveTop()/EffectiveOrderDesc() rather than reading the pointers
 // directly.
 type SearchRule struct {
-	Name            *string    `json:"name" yaml:"name,omitempty"`
-	Text            *string    `json:"text" yaml:"text,omitempty"`
-	Sender          *string    `json:"sender" yaml:"sender,omitempty"`
+	Name   *string `json:"name" yaml:"name,omitempty"`
+	Text   *string `json:"text" yaml:"text,omitempty"`
+	Sender *string `json:"sender" yaml:"sender,omitempty"`
+	// Recipient is a Go-only extension (no Python counterpart): matches
+	// messages whose To or Cc contains this exact address.
+	Recipient       *string    `json:"recipient" yaml:"recipient,omitempty"`
 	SubjectContains *string    `json:"subject_contains" yaml:"subject_contains,omitempty"`
 	BodyContains    *string    `json:"body_contains" yaml:"body_contains,omitempty"`
 	AttachmentName  *string    `json:"attachment_name" yaml:"attachment_name,omitempty"`

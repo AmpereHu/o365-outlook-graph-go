@@ -10,12 +10,12 @@ import (
 
 func newSearchCmd() *cobra.Command {
 	var (
-		from, subject, text, attachmentName string
-		after, before, folder               string
-		hasAttachments, noAttachments       bool
-		recursive, lenient                  bool
-		limit                               int
-		rulesFile, ruleName                 string
+		from, to, subject, text, attachmentName string
+		after, before, folder                   string
+		hasAttachments, noAttachments           bool
+		recursive, lenient                      bool
+		limit                                   int
+		rulesFile, ruleName                     string
 	)
 
 	cmd := &cobra.Command{
@@ -25,6 +25,9 @@ func newSearchCmd() *cobra.Command {
 			opts := searchOptions{RulesFile: rulesFile, RuleName: ruleName}
 			if cmd.Flags().Changed("from") {
 				opts.Sender = &from
+			}
+			if cmd.Flags().Changed("to") {
+				opts.Recipient = &to
 			}
 			if cmd.Flags().Changed("subject") {
 				opts.Subject = &subject
@@ -62,6 +65,7 @@ func newSearchCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&from, "from", "", "寄件者 email（精確比對）")
+	cmd.Flags().StringVar(&to, "to", "", "收件人或副本 email（KQL 搜尋：最多 1000 筆、亦比對顯示名稱；精確完整請用 export／contacts --to）")
 	cmd.Flags().StringVar(&subject, "subject", "", "主旨包含關鍵字")
 	cmd.Flags().StringVar(&text, "text", "", "自由文字／內文搜尋（觸發 search-mode）")
 	cmd.Flags().StringVar(&attachmentName, "attachment-name", "", "附件檔名包含關鍵字（觸發 search-mode）")

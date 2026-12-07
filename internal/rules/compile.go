@@ -22,7 +22,11 @@ const MaxTop = 1000
 
 // Compile mirrors rule_compiler.py's compile_rule.
 func Compile(rule models.SearchRule) models.GraphQuery {
-	useSearch := str(rule.Text) != "" || str(rule.BodyContains) != "" || str(rule.AttachmentName) != ""
+	// Recipient forces search-mode: Graph rejects toRecipients/any(...) in
+	// $filter ("The query filter contains one or more invalid nodes."), so
+	// --to is only expressible as KQL.
+	useSearch := str(rule.Text) != "" || str(rule.BodyContains) != "" || str(rule.AttachmentName) != "" ||
+		str(rule.Recipient) != ""
 
 	top := rule.EffectiveTop()
 	if top < 1 {
@@ -88,6 +92,9 @@ func buildKQL(rule models.SearchRule) string {
 	var terms []string
 	if v := str(rule.Sender); v != "" {
 		terms = append(terms, "from:"+v)
+	}
+	if v := str(rule.Recipient); v != "" {
+		terms = append(terms, fmt.Sprintf("(to:%s OR cc:%s)", v, v))
 	}
 	if v := str(rule.SubjectContains); v != "" {
 		terms = append(terms, "subject:"+v)

@@ -52,6 +52,10 @@ MSAL Go `AcquireSilentOption` **沒有 force-refresh 選項**（`WithSilentAccou
 - **Query 編碼不可用 `url.Values.Encode()`**（會依鍵名排序，httpx 保留插入順序）；自寫保序 encoder，參數順序照 `rule_compiler.py`：`$select → $top → ($search|$filter) → $orderby`。
 - **API 錯誤 body 有 `detail` 包裝**：`{"detail":{"code":"AUTH","message":"..."}}`，不是裸的 `{"code":...}`。
 
+## Go 版專屬擴充
+
+`SearchRule.Recipient`（`recipient`，對應 `search --to`）與 `export`／`contacts`／`subjects` 是 Python 版沒有的功能。Graph 拒絕 `toRecipients/any(...)` 的 `$filter`（`The query filter contains one or more invalid nodes.`，2026-12-07 實機確認），所以 `Recipient` 在 `rules.Compile` 一律觸發 KQL search-mode；`ScanMessages` 則在編譯前移除 `Recipient`、改由程式端比對。移植對照時忽略它們；`search` 的輸出欄位與 `rules.SelectFields` 仍須與 Python 版一致，掃描指令另用 `services.ScanSelectFields`。設計見 `docs/superpowers/specs/2026-12-07-export-contacts-subjects-design.md`。
+
 ## 測試
 
 ```bash

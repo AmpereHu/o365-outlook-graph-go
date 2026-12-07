@@ -224,3 +224,34 @@ func assertParamAbsent(t *testing.T, q models.GraphQuery, key string) {
 		}
 	}
 }
+
+func TestCompile_RecipientOnlyIsSearchMode(t *testing.T) {
+	// Graph rejects toRecipients/any(...) in $filter (verified against a
+	// real mailbox 2026-12-07), so --to always compiles to KQL.
+	q := Compile(models.SearchRule{Recipient: strp("bob@example.com")})
+	if q.Strategy != models.StrategySearch {
+		t.Errorf("strategy = %v, want search", q.Strategy)
+	}
+	assertParam(t, q, "$search", `"(to:bob@example.com OR cc:bob@example.com)"`)
+	if q.Headers["ConsistencyLevel"] != "eventual" {
+		t.Errorf("ConsistencyLevel header = %q, want eventual", q.Headers["ConsistencyLevel"])
+	}
+	assertParamAbsent(t, q, "$filter")
+	assertParamAbsent(t, q, "$orderby")
+	assertParam(t, q, "$select", SelectFields)
+}
+
+func TestCompile_RecipientWithSenderAndSubjectUsesKQL(t *testing.T) {
+	q := Compile(models.SearchRule{Sender: strp("alice@acme.com"), Recipient: strp("bob@example.com"), SubjectContains: strp("報價")})
+	assertParam(t, q, "$search", `"from:alice@acme.com AND (to:bob@example.com OR cc:bob@example.com) AND subject:報價"`)
+	assertParamAbsent(t, q, "$filter")
+}
+
+func TestCompile_RecipientInSearchModeUsesKQL(t *testing.T) {
+	q := Compile(models.SearchRule{Sender: strp("alice@acme.com"), Recipient: strp("bob@example.com"), SubjectContains: strp("invoice"), Text: strp("urgent")})
+	if q.Strategy != models.StrategySearch {
+		t.Errorf("strategy = %v, want search", q.Strategy)
+	}
+	assertParam(t, q, "$search", `"from:alice@acme.com AND (to:bob@example.com OR cc:bob@example.com) AND subject:invoice AND urgent"`)
+	assertParamAbsent(t, q, "$filter")
+}

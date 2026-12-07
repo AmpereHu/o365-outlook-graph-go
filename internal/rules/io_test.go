@@ -176,3 +176,43 @@ func findRepoFile(t *testing.T, name string) string {
 		dir = parent
 	}
 }
+
+func TestLoadRules_TOML_Recipient(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "o365mail.toml")
+	content := `
+[[rules]]
+name = "to-bob"
+recipient = "bob@example.com"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadRules(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Recipient == nil || *got[0].Recipient != "bob@example.com" {
+		t.Fatalf("recipient not loaded: %+v", got)
+	}
+}
+
+func TestLoadRules_YAMLAndJSON_Recipient(t *testing.T) {
+	files := map[string]string{
+		"rules.yaml": "rules:\n  - name: to-bob\n    recipient: bob@example.com\n",
+		"rules.json": `{"rules":[{"name":"to-bob","recipient":"bob@example.com"}]}`,
+	}
+	for name, content := range files {
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadRules(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(got) != 1 || got[0].Recipient == nil || *got[0].Recipient != "bob@example.com" {
+			t.Fatalf("%s: recipient not loaded: %+v", name, got)
+		}
+	}
+}

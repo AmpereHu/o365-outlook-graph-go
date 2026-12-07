@@ -113,6 +113,7 @@ func ruleFromTOMLMap(m map[string]any) models.SearchRule {
 	r.Name = strPtr(m, "name")
 	r.Text = strPtr(m, "text")
 	r.Sender = strPtr(m, "sender")
+	r.Recipient = strPtr(m, "recipient")
 	r.SubjectContains = strPtr(m, "subject_contains")
 	r.BodyContains = strPtr(m, "body_contains")
 	r.AttachmentName = strPtr(m, "attachment_name")

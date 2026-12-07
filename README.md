@@ -12,7 +12,8 @@
 
 - **零依賴單一執行檔**：`go build` 產物即完整功能，不需 Python、不需額外執行環境。
 - **與 Python 版共用狀態**：同一份 `o365mail.toml`、同一個 `~/.o365mail/token_cache.bin`，兩邊可交替使用，只需登入一次。
-- **規則驅動搜尋**：寄件者、主旨、自由文字、日期區間、是否有附件、資料夾；CLI 旗標即時指定，或以 YAML／JSON 規則檔重複使用。
+- **規則驅動搜尋**：寄件者、收件人（To／Cc）、主旨、自由文字、日期區間、是否有附件、資料夾；CLI 旗標即時指定，或以 YAML／JSON 規則檔重複使用。
+- **整箱匯出與彙整**：`export` 輸出每封信一行的 JSONL（含收件人／副本），`contacts`／`subjects` 直接產出地址統計與主旨統計（CSV／JSON），適合交給 AI Agent 分類整理。
 - **委派最小權限**：預設 delegated `Mail.Read`（device-code），僅存取本人信箱。
 - **內建 REST API**：`o365mail serve` 提供與 Python 版相同的 `/v1/*` 端點，供其他服務整合。
 
@@ -99,14 +100,18 @@ Azure AD App 需委派 `Mail.Read` + admin consent，且「允許公用用戶端
 ```bash
 o365mail login | logout | whoami
 o365mail folders [--json]
-o365mail search [--from] [--subject] [--text] [--attachment-name KW] \
+o365mail search [--from] [--to] [--subject] [--text] [--attachment-name KW] \
                 [--after] [--before] [--has-attachments/--no-attachments] \
                 [--folder VALUE] [--recursive] [--lenient] \
                 [--rules FILE] [--rule NAME] [--limit N] [--json]
 o365mail view <message-id> [--html] [--json]
 o365mail attachments list <message-id> [--json]
 o365mail attachments download <message-id> [--att-id ID | --all] [--out DIR] [--include-inline]
-o365mail fetch [<所有 search 旗標>] [--out DIR] [--flat] [--include-inline] [--all-attachments]
+o365mail fetch [<search 旗標，--to 除外>] [--out DIR] [--flat] [--include-inline] [--all-attachments]
+o365mail export   [--from] [--to] [--subject] [--after] [--before] [--folder VALUE] [--recursive] \
+                  [--all-folders] [--domain D] [--limit N] [--out FILE.jsonl] [--quiet]
+o365mail contacts [同 export 篩選旗標] [--input FILE.jsonl] [--out FILE.csv|.json]
+o365mail subjects [同 export 篩選旗標] [--input FILE.jsonl] [--out FILE.csv|.json]
 o365mail serve [--host 127.0.0.1] [--port 5011]
 ```
 
@@ -126,6 +131,26 @@ o365mail serve [--host 127.0.0.1] [--port 5011]
 | 5 | THROTTLED | 被 Graph 節流（429） |
 | 6 | GRAPH | 其他 Graph API 錯誤 |
 | 7 | NETWORK | 網路錯誤 |
+
+### 整箱匯出與彙整（export／contacts／subjects）
+
+未指定 `--folder` 時掃描全信箱，排除垃圾郵件與刪除的郵件（`--all-folders` 可納入）。`--to` 比對收件人或副本（掃描時由程式端完整比對，無筆數上限）；`--domain acme.com` 保留寄件人／收件人／副本任一屬於該網域的信。
+
+```bash
+# 一步：直接掃信箱
+o365mail contacts --out contacts.csv
+
+# 兩步：只掃一次信箱，再離線產出兩份報表
+o365mail export --out mails.jsonl
+o365mail contacts --input mails.jsonl --out contacts.csv
+o365mail subjects --input mails.jsonl --out subjects.csv
+```
+
+- `export`：每行 `{"id","conversation_id","subject","from","to","cc","received_date_time","folder"}`。
+- `contacts`：`address, name, from_count, to_count, cc_count, total, first_seen, last_seen`，依 `total` 降冪。
+- `subjects`：去除 `RE:`／`FW:`／`回覆:`／`轉寄:` 等前綴後合併，`subject, count, first_seen, last_seen`，依 `count` 降冪。
+- `.csv` 為 UTF-8 含 BOM（Excel 直接開啟）；進度訊息寫到 stderr（`--quiet` 關閉）。
+- `--input` 模式不連 Graph，不可併用 `--folder`／`--recursive`／`--lenient`／`--all-folders`／`--limit`。
 
 ### REST API（`o365mail serve`）
 
@@ -149,6 +174,11 @@ o365mail serve [--host 127.0.0.1] [--port 5011]
 - Human CLI 的 `--json` 輸出 agent envelope（Python 版的 human CLI 無 `--json`，需用 `o365mail-agent`）；本專案單一執行檔以 `--json` 旗標切換。
 - 參數驗證失敗時回傳精簡的 `USAGE` 錯誤，不提供 Python 版 FastAPI 的 pydantic 驗證錯誤陣列。
 - 不提供 `/docs`、`/openapi.json` 互動文件。
+
+Go 版專屬擴充（Python 版沒有）：
+
+- `search --to`（規則欄位 `recipient`）：收件人或副本。Graph 不支援以 `$filter` 篩選收件人，因此改走 KQL 全文搜尋：最多 1000 筆、也會比對顯示名稱／別名；需要精準完整的結果請用 `export --to` 或 `contacts --to`。
+- `export`／`contacts`／`subjects` 三個指令。
 
 ---
 

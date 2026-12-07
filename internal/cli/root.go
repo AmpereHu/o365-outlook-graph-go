@@ -65,6 +65,7 @@ func newRootCmd() *cobra.Command {
 		"以結構化 JSON envelope 輸出（穩定退出碼契約，適合腳本／agent 使用）。")
 
 	root.AddCommand(newWhoamiCmd(), newLoginCmd(), newLogoutCmd(), newFoldersCmd(), newSearchCmd(),
-		newViewCmd(), newAttachmentsCmd(), newFetchCmd(), newServeCmd())
+		newViewCmd(), newAttachmentsCmd(), newFetchCmd(), newServeCmd(),
+		newExportCmd(), newContactsCmd(), newSubjectsCmd())
 	return root
 }
