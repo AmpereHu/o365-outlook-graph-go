@@ -28,3 +28,6 @@ dl/
 
 # dev/denylist-scan.py 被當模組載入時產生的位元碼
 __pycache__/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
